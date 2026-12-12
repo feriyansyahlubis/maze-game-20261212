@@ -43,7 +43,7 @@ export function applyShot(game, name) {
   if (name === 'cover') {
     // Mid-run in the Violet Deep: key spent, gate open, a warden on the
     // keeper's heels, route to the beacon threaded in gold, map half inked.
-    game.score = 2680;
+    game.score = 8940;
     loadLevel(game, 4);
     const { maze } = game;
     maze.key.taken = true;
@@ -61,24 +61,28 @@ export function applyShot(game, name) {
     const keeperCell = maze.solution[at];
     const keyToKeeper = findPath(maze, maze.key, keeperCell) || [];
     exploreAlong(game, [...toKey, ...keyToKeeper]);
-    placeKeeper(game, keeperCell);
+    placeKeeper(game, keeperCell, 3);
     game.route = routeTo(game, maze.exit) || [];
-    const behind = maze.solution[Math.max(0, at - 5)];
+    // Both wardens inside the frame: one hunting close behind the keeper,
+    // one patrolling the far corridors.
+    const behind = maze.solution[Math.max(0, at - 12)];
     placeWarden(game.wardens[0], behind, true);
     placeWarden(game.wardens[1], maze.solution[Math.floor(maze.solution.length * 0.3)], false);
     maze.stars.forEach((star, i) => { star.taken = i < 2; });
     game.starsFound = 2;
-    game.time = 74.6;
-    game.steps = 118;
+    game.steps = toKey.length + keyToKeeper.length;
+    game.time = Math.round((game.steps / 6.3) * 10) / 10;
     game.flares = 1;
     game.oil = 64;
     setToast(game, 'Gate open — the beacon is close', 99);
     game.toast.age = 1;
     game.screen = 'playing';
   } else if (name === 'gate') {
-    // Oil and Ember: brass key in hand, barred gate just ahead, warden behind.
-    game.score = 1740;
-    loadLevel(game, 3);
+    // Moss over Marble: brass key in hand, the barred gate mid-frame ahead,
+    // a warden hunting behind. (This vault's gate sits in the middle of the
+    // maze, where the doorway and its lock read clearly.)
+    game.score = 11260;
+    loadLevel(game, 5);
     const { maze } = game;
     maze.key.taken = true;
     game.hasKey = true;
@@ -93,12 +97,16 @@ export function applyShot(game, name) {
     const keyToKeeper = findPath(maze, maze.key, keeperCell) || [];
     maze.gate.open = false;
     exploreAlong(game, [...toKey, ...keyToKeeper]);
-    placeKeeper(game, keeperCell);
+    placeKeeper(game, keeperCell, 0);
     game.route = routeTo(game, maze.solution[Math.min(maze.solution.length - 1, gateAt + 4)]) || [];
     placeWarden(game.wardens[0], maze.solution[Math.max(0, gateAt - 9)], true);
-    game.time = 58.2;
-    game.steps = 96;
-    game.oil = 82;
+    placeWarden(game.wardens[1], maze.solution[Math.floor(maze.solution.length * 0.35)], false);
+    maze.stars.forEach((star, i) => { star.taken = i < 2; });
+    game.starsFound = 2;
+    game.steps = toKey.length + keyToKeeper.length;
+    game.time = Math.round((game.steps / 6.9) * 10) / 10;
+    game.flares = 1;
+    game.oil = 76;
     setToast(game, 'Brass key in hand — now the gate', 99);
     game.toast.age = 1;
     game.screen = 'playing';
@@ -110,17 +118,17 @@ export function applyShot(game, name) {
     game.screen = 'title';
     game.toast = null;
   } else if (name === 'victory') {
-    game.score = 14860;
+    game.score = 18920;
     loadLevel(game, 7);
     game.explored.fill(1);
     game.exploredCount = game.maze.cols * game.maze.rows;
     game.maze.key.taken = true;
     game.maze.gate.open = true;
-    placeKeeper(game, game.maze.exit);
+    placeKeeper(game, game.maze.exit, 2);
     game.player.moving = false;
-    game.totals = { time: 612.4, steps: 1048, stars: 31, score: 14860 };
-    game.time = 96.8;
-    game.steps = 171;
+    game.totals = { time: 298.6, steps: 1548, stars: 31, score: 18920 };
+    game.time = 58.4;
+    game.steps = 438;
     game.screen = 'victory';
     game.toast = null;
   }

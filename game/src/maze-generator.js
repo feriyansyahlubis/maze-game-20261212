@@ -161,13 +161,23 @@ function buildMaze(level, rng, braid) {
       maze.gate = { x: before.x, y: before.y, dir, open: false };
 
       // Key: a dead end on the keeper's side of the gate, off the true path
-      // if the vault allows — a real detour, but not an expedition.
+      // if the vault allows. The whole errand — start to key to beacon —
+      // should run about a third longer than the true path: a real detour
+      // that rewards exploring, never a backtracking expedition across the
+      // whole vault (the farthest dead end can double a big vault's length).
       const onSolution = new Set(maze.solution.map((c) => `${c.x},${c.y}`));
-      const keyScore = (c) => reachable[c.y * cols + c.x] * 0.6 +
-        (onSolution.has(`${c.x},${c.y}`) ? 0 : 18);
+      maze.gate.open = true;
+      const fromExit = distanceField(maze, maze.exit);
+      maze.gate.open = false;
+      const targetRoute = maze.solution.length * 1.3;
+      const keyScore = (c) => {
+        const total = reachable[c.y * cols + c.x] + fromExit[c.y * cols + c.x];
+        return -Math.abs(total - targetRoute) +
+          (onSolution.has(`${c.x},${c.y}`) ? 0 : 10);
+      };
       let keyCandidates = ends.filter((c) => {
         const d = reachable[c.y * cols + c.x];
-        return d > 4 && d <= maze.solution.length * 0.85;
+        return d > 4 && fromExit[c.y * cols + c.x] > 0;
       });
       if (keyCandidates.length === 0) {
         keyCandidates = ends.filter((c) => reachable[c.y * cols + c.x] > 4);

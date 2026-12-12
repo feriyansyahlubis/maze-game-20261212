@@ -126,36 +126,67 @@ export function drawGate(ctx, game) {
   ctx.save();
   ctx.translate(cx, cy);
   if (!vertical) ctx.rotate(Math.PI / 2);
-  // Iron bars with a brass lock at the heart of the gate.
-  ctx.strokeStyle = '#2b2f3a';
-  ctx.lineWidth = Math.max(3, cell * 0.09);
+  // A barred gate that reads at thumbnail size: a dark iron frame filling
+  // the doorway, five upright bars, two crossbars, and a brass lock.
+  const depth = cell * 0.34;
+  ctx.fillStyle = 'rgba(8, 10, 18, 0.88)';
+  ctx.fillRect(-depth / 2, -half, depth, half * 2);
+  ctx.strokeStyle = '#565f73';
+  ctx.lineWidth = Math.max(3, cell * 0.1);
   ctx.lineCap = 'round';
+  ctx.strokeRect(-depth / 2, -half, depth, half * 2);
+  ctx.strokeStyle = '#aeb9cc';
+  ctx.lineWidth = Math.max(2.6, cell * 0.075);
   for (let i = -2; i <= 2; i++) {
     ctx.beginPath();
-    ctx.moveTo(0, i * half * 0.42);
-    ctx.lineTo(0, i * half * 0.42);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(-cell * 0.1, i * half * 0.42 - half * 0.2);
-    ctx.lineTo(-cell * 0.1, i * half * 0.42 + half * 0.2);
+    ctx.moveTo(-depth * 0.32, i * half * 0.42);
+    ctx.lineTo(depth * 0.32, i * half * 0.42);
     ctx.stroke();
   }
-  ctx.strokeStyle = '#454c5e';
-  ctx.lineWidth = Math.max(3, cell * 0.1);
+  // Uprights run the long way of the doorway.
+  ctx.strokeStyle = '#c7d2e4';
+  for (const off of [-depth * 0.32, 0, depth * 0.32]) {
+    ctx.beginPath();
+    ctx.moveTo(off, -half);
+    ctx.lineTo(off, half);
+    ctx.stroke();
+  }
+  const lockGlow = ctx.createRadialGradient(0, 0, 2, 0, 0, cell * 0.5);
+  lockGlow.addColorStop(0, 'rgba(255, 201, 77, 0.55)');
+  lockGlow.addColorStop(1, 'rgba(255, 201, 77, 0)');
+  ctx.fillStyle = lockGlow;
   ctx.beginPath();
-  ctx.moveTo(0, -half);
-  ctx.lineTo(0, half);
-  ctx.stroke();
-  ctx.fillStyle = INK.goldDeep;
-  ctx.beginPath();
-  ctx.arc(0, 0, Math.max(6, cell * 0.17), 0, Math.PI * 2);
+  ctx.arc(0, 0, cell * 0.5, 0, Math.PI * 2);
   ctx.fill();
+  ctx.fillStyle = INK.gold;
+  ctx.beginPath();
+  ctx.arc(0, 0, Math.max(7, cell * 0.19), 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#7a5210';
+  ctx.lineWidth = 2;
+  ctx.stroke();
   ctx.fillStyle = '#3a2405';
   ctx.beginPath();
-  ctx.arc(0, -cell * 0.03, Math.max(2.4, cell * 0.06), 0, Math.PI * 2);
+  ctx.arc(0, -cell * 0.035, Math.max(2.6, cell * 0.065), 0, Math.PI * 2);
   ctx.fill();
-  ctx.fillRect(-cell * 0.03, 0, cell * 0.06, cell * 0.12);
+  ctx.fillRect(-cell * 0.032, 0, cell * 0.064, cell * 0.13);
   ctx.restore();
+
+  // A GATE label, like EXIT and KEY, so the goal chain reads at a glance.
+  ctx.font = `700 ${Math.max(10, cell * 0.26)}px system-ui, sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const labelW = ctx.measureText('GATE').width + 12;
+  const labelY = cy - half - Math.max(11, cell * 0.3);
+  ctx.fillStyle = 'rgba(20, 24, 38, 0.92)';
+  roundRect(ctx, cx - labelW / 2, labelY - 9, labelW, 18, 9);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(174, 185, 204, 0.8)';
+  ctx.lineWidth = 1.2;
+  roundRect(ctx, cx - labelW / 2, labelY - 9, labelW, 18, 9);
+  ctx.stroke();
+  ctx.fillStyle = '#dbe5f5';
+  ctx.fillText('GATE', cx, labelY + 1);
 }
 
 export function drawBeaconExit(ctx, game) {

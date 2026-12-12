@@ -179,7 +179,11 @@ export function drawKeeper(ctx, game) {
   const cell = layout.cell;
   const p = cellXY(game, player.x, player.y);
   const bob = player.moving ? Math.abs(Math.sin(player.walkPhase)) * cell * 0.07 : Math.sin(clock * 2) * cell * 0.02;
+  // Facing reads in all four directions: west mirrors east, south shows the
+  // face front-on, and north shows the back of the hood with no face at all.
   const flip = player.facing === 3 ? -1 : 1;
+  const facingNorth = player.facing === 0;
+  const facingSouth = player.facing === 2;
   const blink = game.invulnerable > 0 && Math.floor(clock * 10) % 2 === 0;
 
   ctx.save();
@@ -213,29 +217,49 @@ export function drawKeeper(ctx, game) {
   ctx.quadraticCurveTo(0, s * 0.42, s * 0.3, s * 0.3);
   ctx.stroke();
 
-  // Hood and face in shadow, eyes catching the lamplight.
+  // Hood and face in shadow, eyes catching the lamplight. Heading north the
+  // hood's back and its seam are all you see; heading south the face turns
+  // to you, eyes wider apart.
   ctx.fillStyle = '#f3e5c3';
   ctx.beginPath();
   ctx.arc(0, -s * 0.3, s * 0.21, 0, Math.PI * 2);
   ctx.fill();
-  ctx.fillStyle = '#20303e';
-  ctx.beginPath();
-  ctx.arc(s * 0.03, -s * 0.28, s * 0.155, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = '#ffe9a8';
-  ctx.beginPath();
-  ctx.arc(s * 0.08, -s * 0.3, Math.max(1.6, s * 0.035), 0, Math.PI * 2);
-  ctx.arc(-s * 0.03, -s * 0.3, Math.max(1.6, s * 0.035), 0, Math.PI * 2);
-  ctx.fill();
+  if (facingNorth) {
+    ctx.strokeStyle = 'rgba(146, 118, 72, 0.85)';
+    ctx.lineWidth = Math.max(1.6, s * 0.04);
+    ctx.beginPath();
+    ctx.arc(0, -s * 0.3, s * 0.13, Math.PI * 0.15, Math.PI * 0.85);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(0, -s * 0.5);
+    ctx.lineTo(0, -s * 0.16);
+    ctx.stroke();
+  } else {
+    ctx.fillStyle = '#20303e';
+    ctx.beginPath();
+    ctx.arc(facingSouth ? 0 : s * 0.03, -s * 0.28, s * 0.155, 0, Math.PI * 2);
+    ctx.fill();
+    const eyeSpread = facingSouth ? s * 0.07 : s * 0.055;
+    const eyeShift = facingSouth ? 0 : s * 0.025;
+    ctx.fillStyle = '#ffe9a8';
+    ctx.beginPath();
+    ctx.arc(eyeShift + eyeSpread, -s * 0.3, Math.max(1.8, s * 0.04), 0, Math.PI * 2);
+    ctx.arc(eyeShift - eyeSpread, -s * 0.3, Math.max(1.8, s * 0.04), 0, Math.PI * 2);
+    ctx.fill();
+  }
   ctx.fillStyle = INK.gold;
   ctx.beginPath();
   ctx.arc(0, -s * 0.08, Math.max(2.4, s * 0.06), 0, Math.PI * 2);
   ctx.fill();
 
-  // The lantern, swinging with the walk.
+  // The lantern, swinging with the walk: tucked behind heading north, held
+  // out front heading south, at the keeper's side heading east or west.
   const swing = player.moving ? Math.sin(player.walkPhase) * 0.4 : Math.sin(clock * 1.8) * 0.12;
-  const lx = s * 0.42 + Math.sin(swing) * s * 0.1;
-  const ly = s * 0.08 + Math.cos(swing) * s * 0.04;
+  const lanternHome = facingNorth ? { x: 0.3, y: 0.2 }
+    : facingSouth ? { x: 0.34, y: 0.18 }
+    : { x: 0.42, y: 0.08 };
+  const lx = s * lanternHome.x + Math.sin(swing) * s * 0.1;
+  const ly = s * lanternHome.y + Math.cos(swing) * s * 0.04;
   ctx.strokeStyle = '#c9a86a';
   ctx.lineWidth = Math.max(1.8, s * 0.04);
   ctx.beginPath();
@@ -305,17 +329,35 @@ export function drawWardens(ctx, game) {
     }
     ctx.quadraticCurveTo(-s * 0.36, -s * 0.42, 0, -s * 0.52);
     ctx.fill();
+    // A pale rim so the shade's silhouette survives a thumbnail.
+    ctx.strokeStyle = warden.chasing ? 'rgba(255, 150, 135, 0.85)' : 'rgba(205, 180, 255, 0.7)';
+    ctx.lineWidth = Math.max(1.8, s * 0.045);
+    ctx.stroke();
 
-    // Cold eyes; white-hot while hunting, spirals of stun shown as dimmed.
-    const eyeColour = warden.stun > 0 ? '#8f86ad' : warden.chasing ? '#ffffff' : '#d9c2ff';
+    // Cold eyes, big enough to read across the vault; white-hot while
+    // hunting, dimmed while stunned, each with a bright core.
+    const eyeColour = warden.stun > 0 ? '#8f86ad' : warden.chasing ? '#ffffff' : '#e6d4ff';
     ctx.fillStyle = eyeColour;
-    ctx.shadowColor = eyeColour;
-    ctx.shadowBlur = warden.chasing ? 12 : 6;
+    ctx.shadowColor = warden.chasing ? '#ff6b5e' : '#b78cff';
+    ctx.shadowBlur = warden.chasing ? 16 : 10;
     ctx.beginPath();
-    ctx.ellipse(-s * 0.12, -s * 0.3, s * 0.055, s * 0.09, 0.25, 0, Math.PI * 2);
-    ctx.ellipse(s * 0.12, -s * 0.3, s * 0.055, s * 0.09, -0.25, 0, Math.PI * 2);
+    ctx.ellipse(-s * 0.13, -s * 0.29, s * 0.085, s * 0.135, 0.25, 0, Math.PI * 2);
+    ctx.ellipse(s * 0.13, -s * 0.29, s * 0.085, s * 0.135, -0.25, 0, Math.PI * 2);
     ctx.fill();
     ctx.shadowBlur = 0;
+    ctx.fillStyle = warden.stun > 0 ? '#6d6488' : '#2a1450';
+    ctx.beginPath();
+    ctx.ellipse(-s * 0.13, -s * 0.29, s * 0.032, s * 0.07, 0.25, 0, Math.PI * 2);
+    ctx.ellipse(s * 0.13, -s * 0.29, s * 0.032, s * 0.07, -0.25, 0, Math.PI * 2);
+    ctx.fill();
+    if (warden.chasing && warden.stun <= 0) {
+      // The hunt, announced: a red mark over the shade.
+      ctx.fillStyle = '#ff6b5e';
+      ctx.font = `800 ${Math.max(15, s * 0.42)}px system-ui, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('!', 0, -s * 0.72);
+    }
     if (warden.stun > 0) {
       ctx.fillStyle = '#ffe9a8';
       ctx.font = `700 ${Math.max(12, s * 0.34)}px system-ui, sans-serif`;

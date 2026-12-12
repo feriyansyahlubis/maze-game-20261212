@@ -36,10 +36,11 @@ WebAudio.
 | --- | --- |
 | WASD / arrow keys | Move (buffered turns, instant reverse) |
 | Click a corridor | Walk there along the shortest route (golden thread) |
-| Shift | Sprint (drinks lantern oil faster) |
+| Shift | Sprint (drinks lantern oil faster; a dry lantern cannot sprint) |
 | Space | Flare — reveal the map around you, stun nearby wardens |
 | P / Esc | Pause |
-| M | Mute |
+| H | Help (freezes the run) |
+| M | Mute (remembered, like unlocked vaults and your best descent) |
 | R | Restart the vault |
 | Enter | Confirm (begin / next / retry) |
 

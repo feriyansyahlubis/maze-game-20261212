@@ -15,6 +15,7 @@ export function makeWardens(maze) {
     target: null,
     path: [],
     stun: 0,
+    alert: 0,
     chasing: false,
     repathIn: i * 0.13,
     wailCooldown: 0,
@@ -50,11 +51,25 @@ export function updateWardens(game, dt) {
     warden.repathIn -= dt;
     const scentDist = scent[warden.cell.y * maze.cols + warden.cell.x];
     const hunting = scentDist >= 0 && scentDist <= WARDEN.senseRadiusCells;
-    if (hunting && !warden.chasing && warden.wailCooldown <= 0) {
-      warden.wailCooldown = 5;
-      game.events.push({ type: 'wardenNear', cell: { ...warden.cell } });
+    if (hunting && !warden.chasing) {
+      // The hunt is telegraphed: the warden rears up and wails for a beat
+      // before it moves, so a keeper who is watching can break away.
+      warden.alert = 0.55;
+      if (warden.wailCooldown <= 0) {
+        warden.wailCooldown = 5;
+        game.events.push({ type: 'wardenNear', cell: { ...warden.cell } });
+      }
     }
     warden.chasing = hunting;
+    if (warden.alert > 0) {
+      warden.alert -= dt;
+      const adx = warden.x - player.x;
+      const ady = warden.y - player.y;
+      if (game.invulnerable <= 0 && adx * adx + ady * ady < 0.22) {
+        game.events.push({ type: 'caughtCheck', cell: { ...warden.cell } });
+      }
+      continue;
+    }
 
     if (warden.repathIn <= 0) {
       warden.repathIn = hunting ? 0.35 : 1.2;
@@ -94,7 +109,8 @@ export function updateWardens(game, dt) {
 
     const dx = warden.x - player.x;
     const dy = warden.y - player.y;
-    if (game.invulnerable <= 0 && dx * dx + dy * dy < 0.32) {
+    // A touch, not a proximity field: slipping past at a junction is possible.
+    if (game.invulnerable <= 0 && dx * dx + dy * dy < 0.22) {
       game.events.push({ type: 'caughtCheck', cell: { ...warden.cell } });
     }
   }

@@ -3,7 +3,7 @@
 // oil, flares, being caught, scoring and grades. Rendering and sound only read
 // this state; events are queued here and drained by main.js each frame.
 
-import { LEVELS, OIL, PLAYER, SCORE, VIEW } from './config.js';
+import { LEVELS, OIL, PLAYER, SCORE, VIEW, WARDEN } from './config.js';
 import { generateMaze } from './maze-generator.js';
 import { DIRS, directionBetween, findPath } from './pathfinding.js';
 import { levelSeed, makeRandom } from './random.js';
@@ -28,13 +28,50 @@ export function cellCentre(layout, cell) {
   return { x: layout.ox + (cell.x + 0.5) * layout.cell, y: layout.oy + (cell.y + 0.5) * layout.cell };
 }
 
+// The title screen has no HUD or map column, so its backdrop maze is centred
+// in the whole frame instead of leaving the right-hand column empty.
+export function centredMazeLayout(maze) {
+  const cell = Math.floor(Math.min((VIEW.width - 48) / maze.cols, (VIEW.height - 48) / maze.rows));
+  return {
+    cell,
+    ox: Math.round((VIEW.width - cell * maze.cols) / 2),
+    oy: Math.round((VIEW.height - cell * maze.rows) / 2),
+  };
+}
+
+// Progress that survives a reload: unlocked vaults, the best full descent,
+// and the mute choice. Storage can be absent or refuse (private mode, a
+// sandboxed frame), so every access is guarded and the game plays on without.
+const SAVE_KEY = 'the-last-lantern-save-v1';
+export function loadSave() {
+  try {
+    const raw = window.localStorage.getItem(SAVE_KEY);
+    if (!raw) return {};
+    const save = JSON.parse(raw);
+    return save && typeof save === 'object' ? save : {};
+  } catch {
+    return {};
+  }
+}
+
+export function storeSave(patch) {
+  try {
+    window.localStorage.setItem(SAVE_KEY, JSON.stringify({ ...loadSave(), ...patch }));
+  } catch {
+    // No storage, no problem: progress simply lasts for this visit.
+  }
+}
+
 export function createGame(runSeed = 20261212) {
+  const save = loadSave();
   const game = {
     runSeed,
     screen: 'title', // title | playing | paused | levelComplete | gameOver | victory
     showHelp: false,
     levelIndex: 0,
-    unlocked: 1,
+    unlocked: Math.max(1, Math.min(LEVELS.length, Math.floor(save.unlocked) || 1)),
+    bestScore: Math.max(0, Math.floor(save.bestScore) || 0),
+    runStartLevel: 0,
     maze: null,
     layout: null,
     player: null,
@@ -90,7 +127,8 @@ export function loadLevel(game, levelIndex, options = {}) {
   game.time = 0;
   game.steps = 0;
   game.flames = PLAYER.startFlames;
-  game.flares = PLAYER.startFlares;
+  // The three-warden vaults grant a third flare: the tool scales with the threat.
+  game.flares = PLAYER.startFlares + (level.wardens >= 3 ? 1 : 0);
   game.hasKey = false;
   game.oil = OIL.start;
   game.hits = 0;
@@ -99,8 +137,14 @@ export function loadLevel(game, levelIndex, options = {}) {
   game.hoverRoute = [];
   game.invulnerable = 0;
   game.levelStartScore = game.score;
-  game.parTime = (game.maze.parSteps / PLAYER.walkCellsPerSecond) * 1.75;
-  markExplored(game, PLAYER.sightRadiusCells);
+  // Snapshot the descent totals too, so replaying a cleared vault replaces
+  // its result instead of counting the same vault twice.
+  game.levelStartTotals = { ...game.totals };
+  // Par is a brisk, honest run: the optimal route (key detour included)
+  // walked at full pace with a fifth to spare for turns and warden-dodging.
+  // Sprinting the true route beats it well; exploring lands in B/C country.
+  game.parTime = (game.maze.parSteps / PLAYER.walkCellsPerSecond) * 1.22;
+  markExplored(game, sightRadius(game));
   if (!options.keepScreen) game.screen = 'playing';
   setToast(game, objectiveText(game), 4.5);
 }
@@ -108,6 +152,8 @@ export function loadLevel(game, levelIndex, options = {}) {
 export function startRun(game, levelIndex = 0) {
   game.score = 0;
   game.totals = { time: 0, steps: 0, stars: 0, score: 0 };
+  game.runStartLevel = levelIndex;
+  game.newBest = false;
   loadLevel(game, levelIndex);
 }
 
@@ -126,22 +172,44 @@ function emit(game, type, cell) {
   game.events.push({ type, cell: cell ? { ...cell } : { ...game.player.cell } });
 }
 
+// How far the lantern inks the map. A full lantern sees the full radius;
+// as the oil dies the sight pinches in with the glow, so a dry lantern
+// explores slower as well as darker.
+export function sightRadius(game) {
+  const level = LEVELS[game.levelIndex];
+  if (!level.oil) return PLAYER.sightRadiusCells;
+  const t = Math.max(0, Math.min(1, game.oil / OIL.dimBelow));
+  return 2.2 + (PLAYER.sightRadiusCells - 2.2) * t;
+}
+
+// Lantern light travels down corridors, not through stone: explored ground
+// is everything reachable within the radius without crossing a wall (the
+// barred gate lets light spill through its bars, so only walls block).
+// The map therefore fills honestly, corridor by corridor, as you go.
 export function markExplored(game, radius) {
   const { maze, player } = game;
-  const cx = Math.floor(player.x);
-  const cy = Math.floor(player.y);
-  const reach = Math.ceil(radius);
-  for (let y = cy - reach; y <= cy + reach; y++) {
-    for (let x = cx - reach; x <= cx + reach; x++) {
-      if (x < 0 || y < 0 || x >= maze.cols || y >= maze.rows) continue;
-      const dx = x - cx;
-      const dy = y - cy;
-      if (dx * dx + dy * dy > radius * radius) continue;
-      const i = y * maze.cols + x;
-      if (!game.explored[i]) {
-        game.explored[i] = 1;
-        game.exploredCount++;
-      }
+  const start = { x: Math.floor(player.x), y: Math.floor(player.y) };
+  const dist = new Int16Array(maze.cols * maze.rows).fill(-1);
+  const queue = [start];
+  dist[start.y * maze.cols + start.x] = 0;
+  for (let head = 0; head < queue.length; head++) {
+    const cell = queue[head];
+    const d = dist[cell.y * maze.cols + cell.x];
+    const i = cell.y * maze.cols + cell.x;
+    if (!game.explored[i]) {
+      game.explored[i] = 1;
+      game.exploredCount++;
+    }
+    if (d + 1 > radius) continue;
+    for (let dir = 0; dir < 4; dir++) {
+      if (maze.walls[i] & DIRS[dir].wall) continue;
+      const nx = cell.x + DIRS[dir].dx;
+      const ny = cell.y + DIRS[dir].dy;
+      if (nx < 0 || ny < 0 || nx >= maze.cols || ny >= maze.rows) continue;
+      const ni = ny * maze.cols + nx;
+      if (dist[ni] !== -1) continue;
+      dist[ni] = d + 1;
+      queue.push({ x: nx, y: ny });
     }
   }
 }
@@ -240,7 +308,7 @@ function arriveAtCell(game) {
   player.cell = { ...player.target };
   player.target = null;
   game.steps++;
-  markExplored(game, PLAYER.sightRadiusCells);
+  markExplored(game, sightRadius(game));
 
   if (maze.key && !maze.key.taken && maze.key.x === player.cell.x && maze.key.y === player.cell.y) {
     maze.key.taken = true;
@@ -280,9 +348,11 @@ export function finishLevel(game) {
   const vaultScore = SCORE.vaultBase + timeBonus + stepBonus + untouched + flameBonus;
   game.score += vaultScore;
   const pace = game.time / Math.max(1, game.parTime);
-  const grade = pace <= 0.72 && game.hits === 0 ? 'S'
-    : pace <= 0.95 ? 'A'
-    : pace <= 1.3 ? 'B'
+  // S asks for a sprinted true route, untouched; A for beating par cleanly;
+  // a relaxed explore-and-gather run grades B, and a long wander C.
+  const grade = pace <= 0.68 && game.hits === 0 ? 'S'
+    : pace <= 0.92 ? 'A'
+    : pace <= 1.25 ? 'B'
     : 'C';
   game.lastResult = {
     vaultScore, timeBonus, stepBonus, untouched, flameBonus, grade,
@@ -294,6 +364,13 @@ export function finishLevel(game) {
   game.totals.stars += game.starsFound;
   game.totals.score = game.score;
   game.unlocked = Math.max(game.unlocked, Math.min(LEVELS.length, game.levelIndex + 2));
+  storeSave({ unlocked: game.unlocked });
+  if (game.levelIndex >= LEVELS.length - 1 && game.runStartLevel === 0 &&
+      game.score > game.bestScore) {
+    game.bestScore = game.score;
+    game.newBest = true;
+    storeSave({ bestScore: game.bestScore });
+  }
   emit(game, 'beacon', game.maze.exit);
   game.screen = game.levelIndex >= LEVELS.length - 1 ? 'victory' : 'levelComplete';
 }
@@ -306,7 +383,7 @@ export function useFlare(game) {
   for (const warden of game.wardens) {
     const dx = warden.x - game.player.x;
     const dy = warden.y - game.player.y;
-    if (dx * dx + dy * dy <= 36) warden.stun = Math.max(warden.stun, 4);
+    if (dx * dx + dy * dy <= 36) warden.stun = Math.max(warden.stun, WARDEN.stunSeconds);
   }
   setToast(game, 'Flare! The vault is revealed, wardens recoil', 2.6);
   emit(game, 'flare', game.player.cell);
@@ -331,8 +408,8 @@ export function caughtByWarden(game) {
   game.player.target = null;
   game.route = [];
   game.invulnerable = 2.5;
-  for (const warden of game.wardens) warden.stun = Math.max(warden.stun, 2);
-  markExplored(game, PLAYER.sightRadiusCells);
+  for (const warden of game.wardens) warden.stun = Math.max(warden.stun, 3);
+  markExplored(game, sightRadius(game));
 }
 
 // Click-to-walk: route from the keeper's cell to the clicked one. If the gate
@@ -355,23 +432,27 @@ export function updateGame(game, dt, input) {
   game.shake = Math.max(0, game.shake - dt * 1.6);
   game.flash = Math.max(0, game.flash - dt * 1.8);
   game.bumpCooldown = Math.max(0, game.bumpCooldown - dt);
+  if (game.screen !== 'playing') return;
+  // Toasts age only while the run does, so pausing never eats a message.
   if (game.toast) {
     game.toast.age += dt;
     if (game.toast.age > game.toast.life) game.toast = null;
   }
-  if (game.screen !== 'playing') return;
 
   game.time += dt;
   game.invulnerable = Math.max(0, game.invulnerable - dt);
 
   const level = LEVELS[game.levelIndex];
+  // Sprinting burns oil; a dry lantern cannot sprint at all, which is what
+  // makes the amber flasks worth their detour.
+  const sprinting = input.sprint && (!level.oil || game.oil > 0);
   if (level.oil) {
-    const drain = OIL.drainPerSecond + (input.sprint && game.player.moving ? OIL.sprintDrainBonus : 0);
+    const drain = OIL.drainPerSecond + (sprinting && game.player.moving ? OIL.sprintDrainBonus : 0);
     game.oil = Math.max(0, game.oil - drain * dt);
   }
 
   const player = game.player;
-  const speed = input.sprint ? PLAYER.sprintCellsPerSecond : PLAYER.walkCellsPerSecond;
+  const speed = sprinting ? PLAYER.sprintCellsPerSecond : PLAYER.walkCellsPerSecond;
   let remaining = speed * dt;
   let guard = 0;
   while (remaining > 0 && guard++ < 4 && game.screen === 'playing') {
@@ -408,7 +489,7 @@ export function updateGame(game, dt, input) {
   }
   if (!player.target) player.moving = false;
   if (player.moving) {
-    player.walkPhase += dt * (input.sprint ? 13 : 9.5);
+    player.walkPhase += dt * (sprinting ? 13 : 9.5);
     if (Math.random() < dt * 2.2) emit(game, 'footstep', player.cell);
   }
 

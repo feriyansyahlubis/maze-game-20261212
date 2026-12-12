@@ -37,9 +37,9 @@ export const PLAYER = {
 
 export const WARDEN = {
   patrolCellsPerSecond: 2.6,
-  chaseCellsPerSecond: 4.1,
-  senseRadiusCells: 4.5,   // path distance at which a warden starts hunting
-  stunSeconds: 4,
+  chaseCellsPerSecond: 3.7,  // slower than a walk, so a keeper who sees one can break away
+  senseRadiusCells: 4,       // path distance at which a warden starts hunting
+  stunSeconds: 5,
 };
 
 export const OIL = {

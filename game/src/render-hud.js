@@ -37,9 +37,10 @@ export function screenButtons(game) {
     buttons.push({ id: 'closeHelp', x: cx - 130, y: 640, w: 260, h: 50, label: 'BACK', primary: true });
   }
   if (game.screen === 'paused' && !game.showHelp) {
-    buttons.push({ id: 'resume', x: cx - 150, y: 372, w: 300, h: 54, label: 'RESUME', primary: true });
-    buttons.push({ id: 'restart', x: cx - 150, y: 440, w: 300, h: 50, label: 'RESTART VAULT' });
-    buttons.push({ id: 'toTitle', x: cx - 150, y: 504, w: 300, h: 50, label: 'ABANDON TO TITLE' });
+    buttons.push({ id: 'resume', x: cx - 150, y: 356, w: 300, h: 54, label: 'RESUME', primary: true });
+    buttons.push({ id: 'restart', x: cx - 150, y: 422, w: 300, h: 50, label: 'RESTART VAULT' });
+    buttons.push({ id: 'help', x: cx - 150, y: 484, w: 300, h: 50, label: 'HOW TO PLAY' });
+    buttons.push({ id: 'toTitle', x: cx - 150, y: 546, w: 300, h: 50, label: 'ABANDON TO TITLE' });
   }
   if (game.screen === 'levelComplete') {
     buttons.push({ id: 'next', x: cx - 170, y: 596, w: 340, h: 56, label: 'DESCEND DEEPER  →', primary: true });
@@ -283,11 +284,23 @@ export function drawMinimap(ctx, game) {
   ctx.arc(mx + game.player.x * cw, my + game.player.y * ch, 6.4, 0, Math.PI * 2);
   ctx.stroke();
 
-  ctx.fillStyle = INK.dimText;
+  // Legend with each marker in its own colour, drawn segment by segment.
   ctx.font = `600 11.5px ${SANS}`;
-  ctx.fillText('◆ beacon    ● you    ● warden    ● key', px + 14, py + panelH - 13);
-  // Colour the legend dots by overdrawing them in place.
-  ctx.fillStyle = INK.gold; ctx.fillText('◆', px + 14, py + panelH - 13);
+  let legendX = px + 14;
+  const legendY = py + panelH - 13;
+  for (const [mark, colour, word] of [
+    ['◆', INK.gold, ' beacon    '],
+    ['●', '#ffffff', ' you    '],
+    ['●', INK.wardenViolet, ' warden    '],
+    ['●', INK.keyGold, ' key'],
+  ]) {
+    ctx.fillStyle = colour;
+    ctx.fillText(mark, legendX, legendY);
+    legendX += ctx.measureText(mark).width;
+    ctx.fillStyle = INK.dimText;
+    ctx.fillText(word, legendX, legendY);
+    legendX += ctx.measureText(word).width;
+  }
   ctx.restore();
 }
 
@@ -357,7 +370,9 @@ export function drawObjectiveAndToast(ctx, game) {
       notes.push([INK.wardenViolet, `${level.wardens} warden${level.wardens > 1 ? 's' : ''} patrol — sprint, or flare (Space)`]);
     }
     notes.push([INK.starCyan, `Tide-stars ${game.starsFound}/${game.maze.stars.length} — dead ends pay 150`]);
-    if (level.oil) notes.push(['#ffb13d', 'Oil burns down — amber flasks refill']);
+    if (level.oil) notes.push(['#ffb13d', game.oil <= 0
+      ? 'Lantern dry — no sprint until a flask'
+      : 'Oil burns down — amber flasks refill']);
     notes.push([INK.parchment, `Par ${formatTime(game.parTime)} · ${game.maze.parSteps} steps`]);
     ctx.font = `600 13.5px ${SANS}`;
     let ny = notesY + 46;
@@ -374,7 +389,7 @@ export function drawObjectiveAndToast(ctx, game) {
     ctx.fillStyle = 'rgba(190, 205, 230, 0.85)';
     ctx.font = `600 12.5px ${SANS}`;
     ctx.fillText('WASD move · click to walk', cardX + 16, notesY + notesH - 38);
-    ctx.fillText('Shift sprint · Space flare · P pause', cardX + 16, notesY + notesH - 18);
+    ctx.fillText('Shift sprint · Space flare · H help', cardX + 16, notesY + notesH - 18);
   }
 
   // Toast, bottom-centre above the objective line.
@@ -449,11 +464,20 @@ function centred(ctx, text, y, font, colour) {
 export function drawTitle(ctx, game) {
   ctx.save();
   const shade = ctx.createLinearGradient(0, 0, 0, VIEW.height);
-  shade.addColorStop(0, 'rgba(4, 7, 16, 0.62)');
-  shade.addColorStop(0.55, 'rgba(4, 7, 16, 0.78)');
-  shade.addColorStop(1, 'rgba(4, 7, 16, 0.9)');
+  shade.addColorStop(0, 'rgba(4, 7, 16, 0.55)');
+  shade.addColorStop(0.55, 'rgba(4, 7, 16, 0.72)');
+  shade.addColorStop(1, 'rgba(4, 7, 16, 0.88)');
   ctx.fillStyle = shade;
   ctx.fillRect(0, 0, VIEW.width, VIEW.height);
+  // A centred panel over the centred maze: the name and buttons stay crisp
+  // while the vault glows around the edges on both sides.
+  ctx.fillStyle = 'rgba(7, 11, 24, 0.72)';
+  roundRect(ctx, VIEW.width / 2 - 452, 52, 904, 668, 22);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255, 201, 77, 0.35)';
+  ctx.lineWidth = 1.4;
+  roundRect(ctx, VIEW.width / 2 - 452, 52, 904, 668, 22);
+  ctx.stroke();
 
   // A lantern sigil above the name.
   const cx = VIEW.width / 2;
@@ -478,6 +502,10 @@ export function drawTitle(ctx, game) {
     376, `500 19px ${SANS}`, INK.dimText);
   centred(ctx, 'WASD / arrows or click to walk · Shift sprint · Space flare · P pause · M mute',
     420, `600 15px ${SANS}`, 'rgba(190, 205, 230, 0.9)');
+  if (game.bestScore > 0) {
+    centred(ctx, `Best descent so far: ${formatScore(game.bestScore)}`,
+      446, `700 15px ${SANS}`, INK.gold);
+  }
 
   centred(ctx, 'OR DESCEND STRAIGHT TO A VAULT', 628, `800 13px ${SANS}`, INK.dimText);
   ctx.restore();
@@ -500,9 +528,10 @@ export function drawHelp(ctx, game) {
     ['Move', 'WASD or arrow keys, or click any corridor to walk there.'],
     ['', 'Hold Shift to sprint (it drinks lantern oil faster).'],
     ['Flare', 'Space: reveals the map around you and stuns nearby wardens.'],
-    ['Oil', 'From vault 4 the lantern burns down and its light shrinks.'],
-    ['', 'Amber flasks refill it. Tide-stars in dead ends score 150.'],
+    ['Oil', 'From vault 4 the lantern burns down and its light shrinks;'],
+    ['', 'a dry lantern cannot sprint. Amber flasks refill it.'],
     ['Scoring', 'Beat par time and par steps, keep your flames, stay untouched.'],
+    ['', 'Tide-stars in dead ends score 150. H opens this help.'],
   ];
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
@@ -526,9 +555,9 @@ export function drawPause(ctx, game) {
   ctx.save();
   ctx.fillStyle = 'rgba(4, 7, 16, 0.66)';
   ctx.fillRect(0, 0, VIEW.width, VIEW.height);
-  panel(ctx, VIEW.width / 2 - 230, 236, 460, 348);
-  centred(ctx, 'PAUSED', 302, `700 46px ${SERIF}`, INK.gold);
-  centred(ctx, 'The lantern waits. The wardens wait.', 344, `italic 500 18px ${SERIF}`, INK.dimText);
+  panel(ctx, VIEW.width / 2 - 230, 220, 460, 404);
+  centred(ctx, 'PAUSED', 286, `700 46px ${SERIF}`, INK.gold);
+  centred(ctx, 'The lantern waits. The wardens wait.', 328, `italic 500 18px ${SERIF}`, INK.dimText);
   ctx.restore();
   drawButtons(ctx, game);
 }
@@ -609,7 +638,7 @@ export function drawGameOver(ctx, game) {
 
 export function drawVictory(ctx, game) {
   const totals = game.totals;
-  const grade = totals.score >= 15000 ? 'S' : totals.score >= 12500 ? 'A' : totals.score >= 10000 ? 'B' : 'C';
+  const grade = totals.score >= 18500 ? 'S' : totals.score >= 16000 ? 'A' : totals.score >= 13000 ? 'B' : 'C';
   ctx.save();
   ctx.fillStyle = 'rgba(4, 7, 16, 0.55)';
   ctx.fillRect(0, 0, VIEW.width, VIEW.height);
@@ -633,8 +662,10 @@ export function drawVictory(ctx, game) {
     ['Tide-stars gathered', String(totals.stars)],
     ['Final score', formatScore(totals.score)],
   ], 352);
-  centred(ctx, 'Keeper of the Last Lantern — the descent is yours to run faster.',
-    512, `600 16px ${SANS}`, INK.parchment);
+  centred(ctx, game.newBest
+    ? 'A new best descent — the lantern has never burned brighter.'
+    : 'Keeper of the Last Lantern — the descent is yours to run faster.',
+    512, `600 16px ${SANS}`, game.newBest ? INK.gold : INK.parchment);
   ctx.restore();
   drawButtons(ctx, game);
 }

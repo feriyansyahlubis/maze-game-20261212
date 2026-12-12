@@ -6,8 +6,9 @@
 import { ensureAudio, makeAudio, setMuted, sfx, updateMusic } from './audio.js';
 import { VIEW } from './config.js';
 import {
-  caughtByWarden, cellCentre, createGame, lanternRadius, loadLevel,
-  routeTo, setToast, startRun, updateGame, useFlare,
+  caughtByWarden, cellCentre, centredMazeLayout, createGame, lanternRadius,
+  loadLevel, loadSave, routeTo, setToast, startRun, storeSave, updateGame,
+  useFlare,
 } from './game-state.js';
 import { makeInput } from './input.js';
 import { burst, drawParticles, makeParticles, mote, updateParticles } from './particles.js';
@@ -31,9 +32,10 @@ const statusLine = document.getElementById('status');
 const params = new URLSearchParams(window.location.search);
 const seed = Number(params.get('seed')) || 20261212;
 const game = createGame(seed);
-game.muted = false;
+game.muted = loadSave().muted === true;
 game.hoverButton = null;
 const audio = makeAudio();
+audio.muted = game.muted;
 const particles = makeParticles();
 
 const shot = params.get('shot');
@@ -48,6 +50,7 @@ function announce(text) {
 
 function restartVault() {
   game.score = game.levelStartScore;
+  if (game.levelStartTotals) game.totals = { ...game.levelStartTotals };
   loadLevel(game, game.levelIndex);
   announce(`Vault ${game.levelIndex + 1} restarted`);
 }
@@ -57,6 +60,13 @@ function handleAction(action) {
   if (action === 'mute') {
     game.muted = !game.muted;
     setMuted(audio, game.muted);
+    storeSave({ muted: game.muted });
+    return;
+  }
+  if (action === 'helpKey') {
+    if (game.screen === 'title' || game.screen === 'playing' || game.screen === 'paused') {
+      game.showHelp = !game.showHelp;
+    }
     return;
   }
   if (action === 'flare') {
@@ -205,6 +215,10 @@ function render() {
     const amount = game.shake * 9;
     ctx.translate((Math.random() - 0.5) * amount, (Math.random() - 0.5) * amount);
   }
+  // On the title screen the backdrop maze fills and centres in the whole
+  // frame; in play it steps aside for the map column.
+  const playLayout = game.layout;
+  if (game.screen === 'title') game.layout = centredMazeLayout(game.maze);
   drawBackdrop(ctx, game);
   drawFloor(ctx, game);
   drawRoute(ctx, game);
@@ -218,6 +232,7 @@ function render() {
     drawLanternDarkness(ctx, game, lanternRadius(game));
   }
   drawParticles(ctx, particles);
+  game.layout = playLayout;
   ctx.restore();
 
   if (game.screen === 'title') {
@@ -246,7 +261,13 @@ function frame(now) {
     requestAnimationFrame(frame);
     return;
   }
-  updateGame(game, dt, input);
+  // The help overlay freezes the run it was opened over; the golden hover
+  // thread is re-threaded as the keeper moves so it never points stale.
+  if (!game.showHelp) updateGame(game, dt, input);
+  else game.clock += dt;
+  if (game.hoverCell && game.screen === 'playing') {
+    game.hoverRoute = routeTo(game, game.hoverCell) || [];
+  }
   drainEvents();
   updateParticles(particles, dt);
   // Dust motes drift through the lantern glow while playing.

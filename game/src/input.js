@@ -67,6 +67,8 @@ export function makeInput(canvas, game, handlers) {
       handlers.onAction('pauseKey');
     } else if (event.code === 'KeyM') {
       handlers.onAction('mute');
+    } else if (event.code === 'KeyH') {
+      handlers.onAction('helpKey');
     } else if (event.code === 'KeyR') {
       handlers.onAction('restartKey');
     } else if (event.code === 'Enter') {
